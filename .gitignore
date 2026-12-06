@@ -1,0 +1,19 @@
+.venv/
+.env
+data/
+wallet/
+
+
+d
+end
+
+cat > .gitignore <<'EOF'
+.venv/
+.env
+data/
+wallet/
+__pycache__/
+*.pem
+*.sso
+.pytest_cache/
+.ruff_cache/
