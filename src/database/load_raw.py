@@ -1,4 +1,3 @@
-logger = logging.getLogger(__name__)
 import hashlib
 import json
 import logging
@@ -10,10 +9,9 @@ import oracledb
 from src.common.config import get_settings
 from src.common.db import oracle_connection
 
-
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s"
+    format="%(asctime)s %(levelname)s %(message)s",
 )
 
 logger = logging.getLogger(__name__)
@@ -37,7 +35,7 @@ def get_metadata(path, root):
         if part.startswith("ingest_date="):
             ingest_date = datetime.strptime(
                 part.split("=", 1)[1],
-                "%Y-%m-%d"
+                "%Y-%m-%d",
             ).date()
 
     return source, series_id, ingest_date
@@ -88,82 +86,76 @@ def main():
     failed = 0
     batch = []
 
-    with oracle_connection() as connection:
-        with connection.cursor() as cursor:
+    with oracle_connection() as connection, connection.cursor() as cursor:
+        # Prevent ORA-12838 during raw-file loading.
+        cursor.execute("ALTER SESSION DISABLE PARALLEL DML")
 
-            # Prevent ORA-12838 during raw-file loading.
-            cursor.execute(
-                "ALTER SESSION DISABLE PARALLEL DML"
-            )
+        cursor.setinputsizes(
+            raw_json=oracledb.DB_TYPE_CLOB,
+        )
 
-            cursor.setinputsizes(
-                raw_json=oracledb.DB_TYPE_CLOB
-            )
+        for path in files:
+            try:
+                content = path.read_bytes()
 
-            for path in files:
-                try:
-                    content = path.read_bytes()
+                payload = json.loads(
+                    content.decode("utf-8"),
+                )
 
-                    payload = json.loads(
-                        content.decode("utf-8")
-                    )
+                source, series_id, ingest_date = get_metadata(
+                    path,
+                    root,
+                )
 
-                    source, series_id, ingest_date = get_metadata(
-                        path,
-                        root
-                    )
+                batch.append(
+                    {
+                        "source_name": source,
+                        "series_id": series_id,
+                        "raw_path": str(path),
+                        "ingest_date": ingest_date,
+                        "file_sha256": hashlib.sha256(
+                            content,
+                        ).hexdigest(),
+                        "file_size_bytes": len(content),
+                        "raw_json": json.dumps(
+                            payload,
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        ),
+                    }
+                )
 
-                    batch.append(
-                        {
-                            "source_name": source,
-                            "series_id": series_id,
-                            "raw_path": str(path),
-                            "ingest_date": ingest_date,
-                            "file_sha256": hashlib.sha256(
-                                content
-                            ).hexdigest(),
-                            "file_size_bytes": len(content),
-                            "raw_json": json.dumps(
-                                payload,
-                                ensure_ascii=False,
-                                separators=(",", ":")
-                            ),
-                        }
-                    )
+                if len(batch) >= BATCH_SIZE:
+                    cursor.executemany(sql, batch)
+                    connection.commit()
 
-                    if len(batch) >= BATCH_SIZE:
-                        cursor.executemany(sql, batch)
-                        connection.commit()
+                    processed += len(batch)
 
-                        processed += len(batch)
+                    print("Processed:", processed)
 
-                        print("Processed:", processed)
+                    batch.clear()
 
-                        batch.clear()
+            except Exception:
+                failed += 1
 
-                except Exception:
-                    failed += 1
+                logger.exception(
+                    "Failed processing raw file: %s",
+                    path,
+                )
 
-                    logger.exception(
-                        "Failed processing raw file: %s",
-                        path
-                    )
+        # Load remaining records.
+        if batch:
+            cursor.executemany(sql, batch)
+            connection.commit()
 
-            # Load remaining records.
-            if batch:
-                cursor.executemany(sql, batch)
-                connection.commit()
-
-                processed += len(batch)
+            processed += len(batch)
 
     print("\n========== RAW LOAD SUMMARY ==========")
     print("Files processed:", processed)
     print("Failed files:", failed)
 
     if failed:
-        raise RuntimeError(
-            f"{failed} files failed"
-        )
+        raise RuntimeError(f"{failed} files failed")
 
 
 if __name__ == "__main__":
