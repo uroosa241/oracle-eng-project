@@ -1,0 +1,8 @@
+FRED_API_KEY= 5b6466f649ce0fe86540ec26f8fbc2e2  
+RAW_DIR=data/raw
+
+ORACLE_USER=ADMIN
+ORACLE_PASSWORD=Allahlove123
+ORACLE_DSN=oracleproject_high
+ORACLE_WALLET_DIR=/home/ameet_computer/oracle-eng-project/wallet
+ORACLE_WALLET_PASSWORD=Allahlove123

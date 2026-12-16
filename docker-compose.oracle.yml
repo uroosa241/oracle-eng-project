@@ -1,0 +1,47 @@
+services:
+  oracle-airflow:
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+
+    image: oracle-economic-airflow:2.10.5
+    container_name: oracle_economic_airflow
+    restart: unless-stopped
+
+    user: "1000:0"
+
+    env_file:
+      - .env
+
+    environment:
+      AIRFLOW_HOME: /opt/airflow
+
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/oracle-eng-project/airflow/dags
+
+      AIRFLOW__WEBSERVER__WEB_SERVER_PORT: "8080"
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+
+      ORACLE_PROJECT_DIR: /opt/oracle-eng-project
+      ORACLE_WALLET_DIR: /opt/oracle-eng-project/wallet
+      RAW_DIR: /opt/oracle-eng-project/data/raw
+
+      PYTHONPATH: /opt/oracle-eng-project
+
+    ports:
+      - "8081:8080"
+
+    volumes:
+      - ./airflow/runtime:/opt/airflow
+
+      - ./src:/opt/oracle-eng-project/src:ro
+      - ./airflow/dags:/opt/oracle-eng-project/airflow/dags:ro
+
+      - ./data:/opt/oracle-eng-project/data
+      - ./logs:/opt/oracle-eng-project/logs
+
+      - ./wallet:/opt/oracle-eng-project/wallet:ro
+
+    command: standalone

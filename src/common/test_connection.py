@@ -1,3 +1,4 @@
+import oracledb
 
 from src.common.db import get_connection
 
@@ -23,7 +24,6 @@ try:
     cursor.close()
     conn.close()
 
-except Exception as e:
+except oracledb.Error as e:
     print("\nORACLE CONNECTION FAILED!")
     print("Error:", e)
-
