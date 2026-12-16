@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 from src.common.db import oracle_connection
-from src.common.models import NO_VINTAGE, FAR_FUTURE
+from src.common.models import FAR_FUTURE, NO_VINTAGE
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ def parse_fred(data, series_id):
     """
     records = data.get("observations", [])
     if not isinstance(records, list):
-        raise ValueError("FRED observations must be a list.")
+        raise  TypeError("FRED observations must be a list.")
 
     if not records:
         return
@@ -99,7 +99,7 @@ def parse_fred(data, series_id):
 def parse_world_bank(data, series_id):
     records = data.get("observations", [])
     if not isinstance(records, list):
-        raise ValueError("World Bank observations must be a list.")
+        raise TypeError("World Bank observations must be a list.")
 
     for record in records:
         country = record.get("country") or {}

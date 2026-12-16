@@ -1,10 +1,9 @@
 from datetime import timedelta
 
 import pendulum
-
-from airflow import DAG
 from airflow.operators.bash import BashOperator
 
+from airflow import DAG
 
 PROJECT_DIR = "/opt/oracle-eng-project"
 
