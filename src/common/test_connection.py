@@ -2,28 +2,41 @@ import oracledb
 
 from src.common.db import get_connection
 
-try:
-    conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        SELECT
-            USER,
-            SYS_CONTEXT('USERENV', 'DB_NAME')
-        FROM DUAL
-    """)
+def main() -> None:
+    conn = None
+    cursor = None
 
-    result = cursor.fetchone()
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
 
-    print("\n================================")
-    print("ORACLE CONNECTION SUCCESSFUL!")
-    print("================================")
-    print("User:", result[0])
-    print("Database:", result[1])
+        cursor.execute("""
+            SELECT
+                USER,
+                SYS_CONTEXT('USERENV', 'DB_NAME')
+            FROM DUAL
+        """)
 
-    cursor.close()
-    conn.close()
+        result = cursor.fetchone()
 
-except oracledb.Error as e:
-    print("\nORACLE CONNECTION FAILED!")
-    print("Error:", e)
+        print("\n================================")
+        print("ORACLE CONNECTION SUCCESSFUL!")
+        print("================================")
+        print("User:", result[0])
+        print("Database:", result[1])
+
+    except oracledb.Error as error:
+        print("\nORACLE CONNECTION FAILED!")
+        print("Error:", error)
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if conn is not None:
+            conn.close()
+
+
+if __name__ == "__main__":
+    main()
