@@ -22,9 +22,12 @@ def as_date(value):
 def as_number(value):
     if value is None:
         return None
+
     text = str(value).strip()
+
     if text.lower() in {"", ".", "nan", "none", "null", "na"}:
         return None
+
     try:
         number = float(text)
         return number if math.isfinite(number) else None
@@ -34,8 +37,10 @@ def as_number(value):
 
 def metadata_dict(data):
     metadata = data.get("metadata", {})
+
     if isinstance(metadata, list):
         return metadata[0] if metadata else {}
+
     return metadata if isinstance(metadata, dict) else {}
 
 
@@ -45,6 +50,7 @@ def fred_vintage_columns(record, series_id):
 
     for key in record:
         match = pattern.match(str(key))
+
         if match:
             vintage = datetime.strptime(match.group(1), "%Y%m%d").date()
             columns.append((vintage, key))
@@ -60,13 +66,15 @@ def parse_fred(data, series_id):
     Each UNRATE_YYYYMMDD column is a vintage snapshot.
     """
     records = data.get("observations", [])
+
     if not isinstance(records, list):
-        raise  TypeError("FRED observations must be a list.")
+        raise TypeError("FRED observations must be a list.")
 
     if not records:
         return
 
     vintage_columns = fred_vintage_columns(records[0], series_id)
+
     if not vintage_columns:
         raise ValueError(f"No vintage columns found for FRED series {series_id}.")
 
@@ -98,11 +106,13 @@ def parse_fred(data, series_id):
 
 def parse_world_bank(data, series_id):
     records = data.get("observations", [])
+
     if not isinstance(records, list):
         raise TypeError("World Bank observations must be a list.")
 
     for record in records:
         country = record.get("country") or {}
+
         entity_code = record.get("countryiso3code") or country.get("id") or "UNKNOWN"
 
         observation_date = as_date(str(record["date"]) + "-01-01")
@@ -151,9 +161,12 @@ def get_entity_names(source, data):
         return {"US": "United States"}
 
     names = {}
+
     for record in data.get("observations", []):
         country = record.get("country") or {}
+
         code = record.get("countryiso3code") or country.get("id") or "UNKNOWN"
+
         names[code] = country.get("value") or code
 
     return names
@@ -182,6 +195,7 @@ def insert_batches(cursor, rows):
 
     for row in rows:
         batch.append(row)
+
         if len(batch) >= BATCH_SIZE:
             cursor.executemany(sql, batch)
             count += len(batch)
@@ -229,11 +243,13 @@ def audit_step(connection, pipeline, step, source=None):
         )
 
         audit_id_value = audit_id_var.getvalue()
+
         audit_id = (
             audit_id_value[0]
             if isinstance(audit_id_value, (list, tuple))
             else audit_id_value
         )
+
         connection.commit()
 
         try:
@@ -248,6 +264,7 @@ def audit_step(connection, pipeline, step, source=None):
                 """,
                 {"audit_id": audit_id},
             )
+
             connection.commit()
 
         except Exception as exc:
@@ -266,6 +283,7 @@ def audit_step(connection, pipeline, step, source=None):
                     "audit_id": audit_id,
                 },
             )
+
             connection.commit()
             raise
 
@@ -284,6 +302,7 @@ def load_staging(connection):
             FROM STG_RAW_FILE
             ORDER BY RAW_FILE_ID
         """)
+
         raw_files = cursor.fetchall()
 
     for raw_file_id, source, series_id, raw_json in raw_files:
@@ -296,38 +315,53 @@ def load_staging(connection):
         metadata_map[(source, series_id)] = get_indicator_metadata(
             source, series_id, data
         )
+
         entity_map.update(get_entity_names(source, data))
 
         if source == "FRED":
             observations = parse_fred(data, series_id)
+
         elif source in {"WORLD_BANK", "WORLD BANK"}:
             observations = parse_world_bank(data, series_id)
+
         else:
-            logger.warning("Skipping unsupported source: %s", source)
+            logger.warning(
+                "Skipping unsupported source: %s",
+                source,
+            )
             continue
 
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT COUNT(*) FROM STG_OBSERVATION WHERE RAW_FILE_ID = :1",
+                """
+                SELECT COUNT(*)
+                FROM STG_OBSERVATION
+                WHERE RAW_FILE_ID = :1
+                """,
                 [raw_file_id],
             )
+
             existing_count = cursor.fetchone()[0]
 
             if existing_count > 0:
                 inserted = existing_count
+
                 logger.info(
                     "Raw file %s already staged (%s rows); skipping reload.",
                     raw_file_id,
                     existing_count,
                 )
+
             else:
                 inserted = insert_batches(
                     cursor,
                     ((raw_file_id, *observation) for observation in observations),
                 )
+
                 connection.commit()
 
         total += inserted
+
         logger.info(
             "Staged %s rows from raw file %s (%s/%s)",
             inserted,
@@ -398,7 +432,9 @@ def merge_ods(connection):
     with connection.cursor() as cursor:
         cursor.execute(sql)
         count = cursor.rowcount
+
     connection.commit()
+
     return count
 
 
@@ -448,7 +484,13 @@ def merge_core(connection, metadata_map, entity_map):
                     s.FREQUENCY, s.UNIT_NAME, SYSTIMESTAMP
                 )
                 """,
-                [source, series_id, info["name"], info["frequency"], info["unit"]],
+                [
+                    source,
+                    series_id,
+                    info["name"],
+                    info["frequency"],
+                    info["unit"],
+                ],
             )
 
         for code, name in entity_map.items():
@@ -584,7 +626,9 @@ def load_facts(connection):
     with connection.cursor() as cursor:
         cursor.execute(sql)
         count = cursor.rowcount
+
     connection.commit()
+
     return count
 
 
@@ -597,30 +641,42 @@ def run_pipeline():
             cursor.execute("ALTER SESSION DISABLE PARALLEL DML")
 
         with audit_step(
-            connection, "ECONOMIC_DATA_PLATFORM", "RAW_TO_STAGING"
-        ) as cursor:
+            connection,
+            "ECONOMIC_DATA_PLATFORM",
+            "RAW_TO_STAGING",
+        ):
             staged, metadata_map, entity_map = load_staging(connection)
             print("STG rows loaded:", staged)
 
         with audit_step(
-            connection, "ECONOMIC_DATA_PLATFORM", "STAGING_TO_ODS"
-        ) as cursor:
+            connection,
+            "ECONOMIC_DATA_PLATFORM",
+            "STAGING_TO_ODS",
+        ):
             ods_count = merge_ods(connection)
             print("ODS rows merged:", ods_count)
 
         with audit_step(
-            connection, "ECONOMIC_DATA_PLATFORM", "CORE_DIMENSIONS"
-        ) as cursor:
+            connection,
+            "ECONOMIC_DATA_PLATFORM",
+            "CORE_DIMENSIONS",
+        ):
             merge_core(connection, metadata_map, entity_map)
             print("CORE source, indicator and entity dimensions updated.")
 
         with audit_step(
-            connection, "ECONOMIC_DATA_PLATFORM", "DWH_DIMENSIONS"
-        ) as cursor:
+            connection,
+            "ECONOMIC_DATA_PLATFORM",
+            "DWH_DIMENSIONS",
+        ):
             load_dimensions(connection)
             print("DWH dimensions loaded.")
 
-        with audit_step(connection, "ECONOMIC_DATA_PLATFORM", "DWH_FACTS") as cursor:
+        with audit_step(
+            connection,
+            "ECONOMIC_DATA_PLATFORM",
+            "DWH_FACTS",
+        ):
             fact_count = load_facts(connection)
             print("DWH fact rows merged:", fact_count)
 
@@ -632,4 +688,5 @@ if __name__ == "__main__":
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
     )
+
     run_pipeline()
